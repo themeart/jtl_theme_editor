@@ -7,6 +7,10 @@ Theme Editor für JTL-Shop 5 zum Bearbeiten von CSS-, Sass- und Less-Dateien ein
 - Eine vorhandene `custom.css` des gewählten Themes wird zuerst angezeigt. Sie kann direkt bearbeitet und gespeichert werden; eine Kompilierung ist dafür nicht nötig.
 - Sass- und Less-Dateien lassen sich bearbeiten. Änderungen können als einzelne Datei oder als ganzes Theme kompiliert werden.
 - Der Editor zeigt die geöffnete Datei und ungespeicherte Änderungen an und warnt vor dem Verwerfen solcher Änderungen.
+- Vor dem Kompilieren können ungespeicherte Änderungen zuerst gespeichert werden. Beim Verlassen der Seite warnt der Browser vor noch offenen Änderungen.
+- Ein Ladestatus zeigt an, wenn Dateien geladen, gespeichert, zurückgesetzt oder kompiliert werden.
+- Nicht bearbeitbare Basisdateien sind standardmäßig ausgeblendet und können über „Nur bearbeitbare Dateien“ eingeblendet werden. Die Auswahl wird im Browser gespeichert.
+- Eine Suche im geöffneten Code markiert Treffer und bietet Navigation mit Enter, Umschalt+Enter sowie den Pfeil-Schaltflächen neben dem Suchfeld.
 - Die Oberfläche folgt dem hellen, dunklen oder automatischen Design des Shop-Backends.
 - Editor-Anfragen laufen über die Backend-Route von JTL-Shop. Dadurch ist keine direkte PHP-Freigabe im Plugin-Verzeichnis für nginx erforderlich.
 
@@ -20,7 +24,7 @@ Die `info.xml` deklariert JTL-Shop 5.6.0 als Mindestversion. Die Änderungen wur
 
 Im Backend den **Theme Editor** öffnen und ein Theme wählen. Falls das Theme bereits eine `custom.css` besitzt, wird diese zuerst geöffnet. Für einfache CSS-Anpassungen die Datei bearbeiten und **Datei speichern** wählen.
 
-Bei Sass- oder Less-Dateien speichert **Datei speichern** nur die Quelldatei. **Datei kompilieren** erzeugt CSS aus der geöffneten Datei; **Theme kompilieren** kompiliert das gewählte Theme. Der Webserver benötigt Schreibrechte für die betroffenen Theme-Dateien und erzeugten CSS-Dateien. Globale Rechte wie `777` sind dafür nicht erforderlich.
+Bei Sass- oder Less-Dateien speichert **Datei speichern** nur die Quelldatei. **Datei kompilieren** erzeugt CSS aus der geöffneten Datei; **Theme kompilieren** kompiliert das gewählte Theme. Sind noch Änderungen offen, werden sie vor dem Kompilieren nach Bestätigung gespeichert. Der Webserver benötigt Schreibrechte für die betroffenen Theme-Dateien und erzeugten CSS-Dateien. Globale Rechte wie `777` sind dafür nicht erforderlich.
 
 ## Lizenz und Herkunft
 

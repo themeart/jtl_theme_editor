@@ -1,8 +1,120 @@
 var editor = CodeMirror.fromTextArea(document.getElementById('editor'), {
     mode: 'text/x-less',
     lineNumbers: true,
-    lineWrapping: true
+    lineWrapping: true,
+    gutters: ['CodeMirror-linenumbers', 'theme-editor-fold-gutter'],
+    extraKeys: {
+        'Ctrl-F': function () { document.getElementById('code-search').focus(); },
+        'Cmd-F': function () { document.getElementById('code-search').focus(); },
+        'F3': function () { ThemeCompiler.searchNext(1); },
+        'Shift-F3': function () { ThemeCompiler.searchNext(-1); }
+    }
 });
+
+function enableSectionFolding(cm) {
+    var gutter = 'theme-editor-fold-gutter',
+        folded = new Map(),
+        refreshTimer;
+
+    function isCodeBrace(line, ch) {
+        var type = cm.getTokenAt({line: line, ch: ch + 1}).type || '';
+        return !/(comment|string)/.test(type);
+    }
+
+    function openingBrace(line) {
+        var content = cm.getLine(line) || '',
+            ch = content.indexOf('{');
+        while (ch !== -1) {
+            if (isCodeBrace(line, ch)) {
+                return ch;
+            }
+            ch = content.indexOf('{', ch + 1);
+        }
+        return -1;
+    }
+
+    function matchingBrace(startLine, startCh) {
+        var depth = 0, line, content, ch;
+        for (line = startLine; line < cm.lineCount(); line++) {
+            content = cm.getLine(line) || '';
+            for (ch = line === startLine ? startCh : 0; ch < content.length; ch++) {
+                if ((content[ch] === '{' || content[ch] === '}') && isCodeBrace(line, ch)) {
+                    depth += content[ch] === '{' ? 1 : -1;
+                    if (depth === 0) {
+                        return {line: line, ch: ch};
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    function refreshGutter() {
+        cm.clearGutter(gutter);
+        for (var line = 0; line < cm.lineCount(); line++) {
+            var open = openingBrace(line),
+                content = cm.getLine(line) || '';
+            if (open < 0 || content.indexOf('}', open + 1) !== -1) {
+                continue;
+            }
+            var button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'theme-editor-fold-button';
+            button.textContent = folded.has(line) ? '▸' : '▾';
+            button.setAttribute('aria-label', (folded.has(line) ? 'Abschnitt aufklappen' : 'Abschnitt zuklappen') + ', Zeile ' + (line + 1));
+            (function (foldLine) {
+                button.addEventListener('click', function (event) {
+                    event.stopPropagation();
+                    toggle(foldLine);
+                });
+            })(line);
+            cm.setGutterMarker(line, gutter, button);
+        }
+    }
+
+    function toggle(line) {
+        var existing = folded.get(line);
+        if (existing) {
+            existing.clear();
+            folded.delete(line);
+        } else {
+            var open = openingBrace(line),
+                close = open < 0 ? null : matchingBrace(line, open);
+            if (!close || close.line === line) {
+                return;
+            }
+            var placeholder = document.createElement('span');
+            placeholder.className = 'theme-editor-fold-placeholder';
+            placeholder.textContent = ' … ';
+            folded.set(line, cm.markText(
+                {line: line, ch: open + 1},
+                {line: close.line, ch: close.ch},
+                {collapsed: true, replacedWith: placeholder, clearOnEnter: true}
+            ));
+        }
+        refreshGutter();
+    }
+
+    cm.on('gutterClick', function (instance, line, clickedGutter) {
+        if (clickedGutter === gutter) {
+            toggle(line);
+        }
+    });
+    cm.on('change', function () {
+        folded.forEach(function (marker) { marker.clear(); });
+        folded.clear();
+        window.clearTimeout(refreshTimer);
+        refreshTimer = window.setTimeout(refreshGutter, 100);
+    });
+    refreshGutter();
+    return {
+        expandAll: function () {
+            folded.forEach(function (marker) { marker.clear(); });
+            folded.clear();
+            refreshGutter();
+        }
+    };
+}
 
 var Base64 = {
     _keyStr:         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=", encode: function (e) {
@@ -94,6 +206,66 @@ var Base64 = {
 var ThemeCompiler = new function () {
     var self = this;
     this.savedContent = '';
+    this.searchMarkers = [];
+    this.searchMatches = [];
+    this.searchIndex = -1;
+    this.searchTimer = null;
+    this.searchActiveMarker = null;
+
+    this.applyFileFilter = function () {
+        $('#files > li').show();
+        $('#files > li.not-available').toggle(!$('#editable-only').prop('checked'));
+    };
+
+    this.updateSearch = function (selectFirst) {
+        if (self.searchActiveMarker) {
+            self.searchActiveMarker.clear();
+            self.searchActiveMarker = null;
+        }
+        self.searchMarkers.forEach(function (marker) { marker.clear(); });
+        self.searchMarkers = [];
+        self.searchMatches = [];
+        self.searchIndex = -1;
+        var term = $('#code-search').val().toLowerCase(),
+            content = editor.getValue().toLowerCase(),
+            offset = 0,
+            found;
+        if (!term) {
+            $('#code-search-count').text('');
+            return;
+        }
+        while ((found = content.indexOf(term, offset)) !== -1) {
+            var from = editor.posFromIndex(found),
+                to = editor.posFromIndex(found + term.length);
+            self.searchMatches.push({from: from, to: to});
+            self.searchMarkers.push(editor.markText(from, to, {className: 'theme-editor-search-match'}));
+            offset = found + Math.max(term.length, 1);
+        }
+        $('#code-search-count').text(self.searchMatches.length ? self.searchMatches.length + ' Treffer' : '0 Treffer');
+        if (selectFirst && self.searchMatches.length) {
+            self.searchNext(0);
+        }
+    };
+
+    this.searchNext = function (direction) {
+        var count = self.searchMatches.length;
+        if (!count) {
+            $('#code-search').focus();
+            return;
+        }
+        self.folding.expandAll();
+        self.searchIndex = self.searchIndex < 0
+            ? (direction < 0 ? count - 1 : 0)
+            : (direction === 0 ? 0 : (self.searchIndex + direction + count) % count);
+        var match = self.searchMatches[self.searchIndex];
+        if (self.searchActiveMarker) {
+            self.searchActiveMarker.clear();
+        }
+        self.searchActiveMarker = editor.markText(match.from, match.to, {className: 'theme-editor-search-current'});
+        editor.setSelection(match.from, match.to);
+        editor.scrollIntoView({from: match.from, to: match.to}, 80);
+        $('#code-search-count').text((self.searchIndex + 1) + ' / ' + count);
+    };
     this.hasUnsavedChanges = function () {
         return $('#files > li.selected').length > 0 && editor.getValue() !== self.savedContent;
     };
@@ -108,6 +280,34 @@ var ThemeCompiler = new function () {
 
     this.setFileState = function (label, dirty) {
         $('#file-state').text(label).toggleClass('is-dirty', !!dirty);
+    };
+
+    this.pendingRequests = 0;
+    this.setBusy = function (busy, label) {
+        $('#jtl-template-editor').toggleClass('is-busy', busy);
+        $('#editor-loading').prop('hidden', !busy);
+        if (busy) {
+            $('#editor-loading-text').text(label);
+        }
+        $('#theme, #editable-only, #refresh, #compile, #compilefile, #save, #reset, #dialog-action').prop('disabled', busy);
+        editor.setOption('readOnly', busy);
+    };
+
+    this.compileWithSave = function (action, confirmSave) {
+        var file = $('#files > li.selected').data('name'),
+            compileData = action === 'compileFile' ? {file: file} : undefined;
+        if (!self.hasUnsavedChanges()) {
+            self.api(action, compileData);
+            return;
+        }
+        if (confirmSave && !window.confirm('Ungespeicherte Änderungen jetzt speichern und anschließend kompilieren?')) {
+            return;
+        }
+        self.api('save', {file: file, content: Base64.encode(editor.getValue())}).done(function (response) {
+            if (response && response.fn === 'message' && response.data && response.data.type === 'success') {
+                self.api(action, compileData);
+            }
+        });
     };
 
     this.alignWithSidebar = function () {
@@ -126,6 +326,7 @@ var ThemeCompiler = new function () {
         var panel = document.getElementById('jtl-template-editor'),
             sidebar = document.getElementById('sidebar');
         document.body.appendChild(panel);
+        self.folding = enableSectionFolding(editor);
         self.alignWithSidebar();
         window.addEventListener('resize', self.alignWithSidebar);
         if (sidebar) {
@@ -143,12 +344,47 @@ var ThemeCompiler = new function () {
             if ($('#files > li.selected').length) {
                 self.setFileState(editor.getValue() === self.savedContent ? '✓ Gespeichert' : '● Ungespeicherte Änderungen', editor.getValue() !== self.savedContent);
             }
+            window.clearTimeout(self.searchTimer);
+            self.searchTimer = window.setTimeout(function () { self.updateSearch(false); }, 150);
         });
+        window.addEventListener('beforeunload', function (event) {
+            if (self.hasUnsavedChanges()) {
+                event.preventDefault();
+                event.returnValue = '';
+            }
+        });
+        try {
+            $('#editable-only').prop('checked', window.localStorage.getItem('jtl-theme-editor-only-editable') !== 'false');
+        } catch (error) {
+            $('#editable-only').prop('checked', true);
+        }
         self.registerActions();
     };
 
     this.registerActions = function () {
         var previousTheme = $('#theme').val();
+        $('#editable-only').on('change', function () {
+            self.applyFileFilter();
+            try {
+                window.localStorage.setItem('jtl-theme-editor-only-editable', this.checked ? 'true' : 'false');
+            } catch (error) {
+                // The filter remains usable when browser storage is unavailable.
+            }
+        });
+        $('#code-search').on('input', function () {
+            self.updateSearch(true);
+        }).on('keydown', function (event) {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                self.searchNext(event.shiftKey ? -1 : 1);
+            } else if (event.key === 'Escape') {
+                $(this).val('');
+                self.updateSearch(false);
+                editor.focus();
+            }
+        });
+        $('#code-search-prev').on('click', function () { self.searchNext(-1); });
+        $('#code-search-next').on('click', function () { self.searchNext(1); });
         $('#minify').on('click', function () {
             self.api('minify');
         });
@@ -204,7 +440,7 @@ var ThemeCompiler = new function () {
         });
 
         $('#compilefile').on('click', function () {
-            self.api('compilefile', {file: $('#files > li.selected').data('name'), content: Base64.encode(editor.getValue())});
+            self.compileWithSave('compileFile', true);
         });
 
         $('#reset').on('click', function () {
@@ -219,11 +455,12 @@ var ThemeCompiler = new function () {
         });
 
         $('#compile').on('click', function () {
+            var unsaved = self.hasUnsavedChanges();
             self.dialog({
-                msg: warningCompile,
-                btn: actionCompile,
+                msg: warningCompile + (unsaved ? '<p>Ungespeicherte Änderungen werden zuerst gespeichert.</p>' : ''),
+                btn: unsaved ? 'Speichern und kompilieren' : actionCompile,
                 fn:  function () {
-                    self.api('compile');
+                    self.compileWithSave('compile', false);
                 }
             });
         });
@@ -249,8 +486,19 @@ var ThemeCompiler = new function () {
     };
 
     this.api = function (action, data) {
-        $('#loader').css('display', 'inline-block');
-        $.ajax({
+        var labels = {
+                changeTheme: 'Dateien werden geladen …',
+                open: 'Datei wird geladen …',
+                save: 'Datei wird gespeichert …',
+                reset: 'Datei wird zurückgesetzt …',
+                compileFile: 'Datei wird kompiliert …',
+                compile: 'Theme wird kompiliert …',
+                minify: 'JavaScript wird kompiliert …'
+            },
+            savedContent = action === 'save' && data && data.content !== undefined ? editor.getValue() : null;
+        self.pendingRequests++;
+        self.setBusy(true, labels[action] || 'Bitte warten …');
+        return $.ajax({
             url: URL,
             method: 'POST',
             dataType: 'json',
@@ -266,8 +514,8 @@ var ThemeCompiler = new function () {
                 if (response && response.fn && typeof self[response.fn] === 'function') {
                     self[response.fn](response.data);
                     if (action === 'save' && response.data && response.data.type === 'success') {
-                        self.savedContent = editor.getValue();
-                        self.setFileState('✓ Gespeichert', false);
+                        self.savedContent = savedContent;
+                        self.setFileState(editor.getValue() === self.savedContent ? '✓ Gespeichert' : '● Ungespeicherte Änderungen', editor.getValue() !== self.savedContent);
                     }
                 }
             },
@@ -275,7 +523,10 @@ var ThemeCompiler = new function () {
                 self.message({type: 'danger', msg: 'Die Anfrage ist fehlgeschlagen. Bitte Seite neu laden und erneut versuchen.'});
             },
             complete: function () {
-                $('#loader').hide();
+                self.pendingRequests--;
+                if (self.pendingRequests === 0) {
+                    self.setBusy(false);
+                }
             }
         });
     };
@@ -313,6 +564,7 @@ var ThemeCompiler = new function () {
 
         $('#compile').show();
         $('#refresh').show();
+        self.applyFileFilter();
         var initial = $('#files > li.css-file a.open').first();
         if (!initial.length) {
             initial = $('#files > li.available a.open').first();
@@ -333,6 +585,7 @@ var ThemeCompiler = new function () {
             li.append('<a href="#"  data-file="' + fileName + '" data-name="' + filePath + '" class="add"><span class="far fa-circle pull-right"></span></a>');
             li.removeClass('available').addClass('not-available');
         }
+        self.applyFileFilter();
     };
 
     this.disableFile = function (data) {

@@ -15,7 +15,6 @@
         <button type="button" id="refresh" aria-label="Dateiliste aktualisieren" title="Dateiliste aktualisieren"><span class="glyphicon glyphicon-refresh"></span></button>
         <div class="main-compile">
             <button id="compile" class="btn btn-success">
-                <i id="loader" class="fa fa-spin fa-spinner"></i>
                 {__('compile theme')}
             </button>
         </div>
@@ -23,6 +22,7 @@
 
     <div id="editor-sidebar">
         <div class="sidebar-title">Dateien</div>
+        <label id="editable-only-setting"><input type="checkbox" id="editable-only" checked> Nur bearbeitbare Dateien</label>
         <ul id="files"></ul>
         <p id="file-hint">Für einfache Anpassungen: <strong>custom.css</strong> bearbeiten. Sass-Dateien sind für fortgeschrittene Änderungen.</p>
     </div>
@@ -30,9 +30,19 @@
     <div id="file-header">
         <strong id="current-file">Datei auswählen</strong>
         <span id="file-kind" hidden></span>
+        <div id="code-search-tools" role="search" aria-label="Im Code suchen">
+            <input id="code-search" type="search" placeholder="Im Code suchen" aria-label="Im Code suchen" autocomplete="off" />
+            <span id="code-search-count" role="status" aria-live="polite"></span>
+            <button type="button" id="code-search-prev" aria-label="Vorheriger Treffer">↑</button>
+            <button type="button" id="code-search-next" aria-label="Nächster Treffer">↓</button>
+        </div>
         <span id="file-state" role="status" aria-live="polite"></span>
     </div>
     <textarea id="editor"></textarea>
+    <div id="editor-loading" role="status" aria-live="polite" hidden>
+        <span class="editor-loading-spinner" aria-hidden="true"></span>
+        <span id="editor-loading-text">Bitte warten …</span>
+    </div>
 
     <div id="actions">
         <button id="save" class="btn btn-primary">{__('save file')}</button>
